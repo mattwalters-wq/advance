@@ -142,6 +142,12 @@ export default function FestivalSheetPage() {
         {/* Day accordions */}
         {allDates.map(date => {
           const dayShows = shows.filter((s: any) => s.date === date)
+            .sort((a: any, b: any) => (a.set_time || a.arrival_time || '99:99').localeCompare(b.set_time || b.arrival_time || '99:99'))
+          // Keep the existing digest for ordinary festival days. A labelled main-band
+          // show opts a multi-show day into per-show timing.
+          const separateShows = dayShows.length > 1 && dayShows.some(
+            (s: any) => typeof s.notes === 'string' && /^(?:MAIN BAND|FULL BAND)\s+\|/i.test(s.notes),
+          )
           const dayPress = press.filter((p: any) => p.date === date)
           const expanded = expandedDays.has(date)
           const isToday = date === today
@@ -188,23 +194,34 @@ export default function FestivalSheetPage() {
               {/* Day content */}
               <div id={`festival-${date}`} hidden={!expanded} className="day-content" style={{ padding: '20px 24px' }}>
                   {/* Schedule grid */}
-                  {schedule.length > 0 ? <div className="shared-times">{schedule.map((s, i) => <div key={i} className={`shared-time${s.highlight ? ' highlight' : ''}`}><span>{s.event}</span><strong>{s.time}</strong></div>)}</div> : <p className="shared-time-note">Schedule to be confirmed.</p>}
+                  {!separateShows && (schedule.length > 0 ? <div className="shared-times">{schedule.map((s, i) => <div key={i} className={`shared-time${s.highlight ? ' highlight' : ''}`}><span>{s.event}</span><strong>{s.time}</strong></div>)}</div> : <p className="shared-time-note">Schedule to be confirmed.</p>)}
 
                   {/* Show details */}
                   {dayShows.map((show: any, i: number) => {
+                    const firstNote = typeof show.notes === 'string' ? show.notes.split('\n', 1)[0] : ''
+                    const showLabel = firstNote.match(/^([^|\n]{1,60})\s+\|\s+/)?.[1].trim()
                     const showSetlist = setlists.find((sl: any) => sl.show_id === show.id)
                     const showSupports = showPeople.filter((p: any) => p.show_id === show.id)
                     const roleLabels: Record<string, string> = { support: 'Support', photographer: 'Photographer', videographer: 'Video', dj: 'DJ', mc: 'MC', other: 'Other' }
                     const roleIcons: Record<string, string> = { support: '🎤', photographer: '📷', videographer: '🎥', dj: '🎧', mc: '🎙', other: '•' }
                     return (
-                    <div key={i} style={{ marginBottom: 16, padding: '14px 16px', background: sectionBg, borderRadius: 8 }}>
+                    <section key={show.id ?? i} aria-label={separateShows ? showLabel || show.stage || `Show ${i + 1}` : undefined} style={{ marginBottom: 16, padding: '14px 16px', background: sectionBg, borderRadius: 8 }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>
-                        <span style={{ fontFamily: 'monospace', fontSize: 9, letterSpacing: '0.15em', color: accent, textTransform: 'uppercase' }}>Show</span>
-                        {show.stage && (
+                        {separateShows
+                          ? <h3 style={{ fontSize: 16, margin: 0, color: text }}>{showLabel || show.stage || `Show ${i + 1}`}</h3>
+                          : <span style={{ fontFamily: 'monospace', fontSize: 9, letterSpacing: '0.15em', color: accent, textTransform: 'uppercase' }}>Show</span>}
+                        {show.stage && (!separateShows || !!showLabel) && (
                           <span style={{ fontSize: 11, color: muted }}>Stage: <strong style={{ color: text }}>{show.stage}</strong></span>
                         )}
                       </div>
-                      {show.set_time && (
+                      {separateShows ? (
+                        <div className="shared-times">
+                          {show.set_time && <div className="shared-time highlight"><span>Performance</span><strong>{fmt(show.set_time)}</strong></div>}
+                          {show.arrival_time && <div className="shared-time"><span>Artist arrival</span><strong>{fmt(show.arrival_time)}</strong></div>}
+                          {show.soundcheck_time && <div className="shared-time"><span>Soundcheck</span><strong>{fmt(show.soundcheck_time)}</strong></div>}
+                          {show.doors_time && <div className="shared-time"><span>Doors</span><strong>{fmt(show.doors_time)}</strong></div>}
+                        </div>
+                      ) : show.set_time && (
                         <div style={{ fontSize: 20, fontWeight: 700, color: accent, marginBottom: 4 }}>
                           {fmt(show.set_time)} - Performance
                         </div>
@@ -266,7 +283,7 @@ export default function FestivalSheetPage() {
                           )}
                         </div>
                       )}
-                    </div>
+                    </section>
                     )
                   })}
 
