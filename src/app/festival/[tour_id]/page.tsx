@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useParams, useSearchParams } from 'next/navigation'
 import { createClient } from '@/lib/supabase'
 import { SharedPage, SharedHero, SharedState, MapLink } from '@/components/shared/SharedPage'
+import SheetDetails from '@/components/SheetDetails'
 
 const supabase = createClient()
 
@@ -31,6 +32,45 @@ function fmtDateShort(d: string) {
   return new Date(d + 'T00:00:00').toLocaleDateString('en-AU', {
     weekday: 'short', day: 'numeric', month: 'short'
   })
+}
+
+const travelHeading = /^(DRIVING|FLIGHTS|STAYS|CARS)(?:\s*\|.*)?$/
+const travelTitles: Record<string, string> = {
+  DRIVING: 'Driving', FLIGHTS: 'Flights', STAYS: 'Accommodation', CARS: 'Hire cars',
+}
+
+function splitShowNotes(value: unknown) {
+  const notes = typeof value === 'string' ? value : ''
+  const lines = notes.split(/\r?\n/)
+  const start = lines.findIndex(line => travelHeading.test(line.trim()))
+  if (start < 0 || !lines.some(line => /^FLIGHTS\s*(?:\||$)/.test(line.trim()))) {
+    return { notes: notes.trim(), travel: [] as { key: string; label: string; text: string }[] }
+  }
+  let end = start
+  const groups: { key: string; label: string; lines: string[] }[] = []
+  for (; end < lines.length; end++) {
+    const line = lines[end].trim()
+    const heading = line.match(travelHeading)
+    if (heading) {
+      groups.push({ key: heading[1], label: travelTitles[heading[1]], lines: [] })
+    } else if (/^(?:SOURCE RECORD:|CONTACTS?\b|FESTIVAL CONTACTS?\b|PRODUCTION CONTACTS?\b|REHEARSAL SPACE\b)/i.test(line) ||
+      (line.length >= 4 && /^[A-Z][A-Z /&()-]+$/.test(line))) {
+      break
+    } else {
+      groups[groups.length - 1].lines.push(lines[end])
+    }
+  }
+  return {
+    notes: [...lines.slice(0, start), ...lines.slice(end)].join('\n').trim(),
+    travel: groups.map(group => ({ key: group.key, label: group.label, text: group.lines.join('\n').trim() })),
+  }
+}
+
+function splitBackline(value: unknown) {
+  const notes = typeof value === 'string' ? value : ''
+  const lines = notes.split(/\r?\n/)
+  const reference = lines.find(line => /^RIDER PDF \| https:\/\//.test(line))
+  return { notes: lines.filter(line => line !== reference).join('\n').trim(), riderUrl: reference?.slice('RIDER PDF | '.length).trim() }
 }
 
 export default function FestivalSheetPage() {
@@ -200,6 +240,9 @@ export default function FestivalSheetPage() {
                   {dayShows.map((show: any, i: number) => {
                     const firstNote = typeof show.notes === 'string' ? show.notes.split('\n', 1)[0] : ''
                     const showLabel = firstNote.match(/^([^|\n]{1,60})\s+\|\s+/)?.[1].trim()
+                    const detail = splitShowNotes(show.notes)
+                    const backline = splitBackline(show.backline)
+                    const workingLineCheck = detail.notes.match(/(?:^|\n)Plan for a (\d{1,2}:\d{2}(?:am|pm)) line check/i)?.[1]
                     const showSetlist = setlists.find((sl: any) => sl.show_id === show.id)
                     const showSupports = showPeople.filter((p: any) => p.show_id === show.id)
                     const roleLabels: Record<string, string> = { support: 'Support', photographer: 'Photographer', videographer: 'Video', dj: 'DJ', mc: 'MC', other: 'Other' }
@@ -219,6 +262,7 @@ export default function FestivalSheetPage() {
                           {show.set_time && <div className="shared-time highlight"><span>Performance</span><strong>{fmt(show.set_time)}</strong></div>}
                           {show.arrival_time && <div className="shared-time"><span>Artist arrival</span><strong>{fmt(show.arrival_time)}</strong></div>}
                           {show.soundcheck_time && <div className="shared-time"><span>Soundcheck</span><strong>{fmt(show.soundcheck_time)}</strong></div>}
+                          {!show.soundcheck_time && workingLineCheck && <div className="shared-time"><span>Line check · working time</span><strong>{workingLineCheck}</strong></div>}
                           {show.doors_time && <div className="shared-time"><span>Doors</span><strong>{fmt(show.doors_time)}</strong></div>}
                         </div>
                       ) : show.set_time && (
@@ -226,22 +270,51 @@ export default function FestivalSheetPage() {
                           {fmt(show.set_time)} - Performance
                         </div>
                       )}
-                      {show.notes && (
-                        <div style={{ marginTop: 10, padding: '10px 12px', background: '#fff', borderLeft: `3px solid ${accent}`, borderRadius: 4, fontSize: 13, lineHeight: 1.7, whiteSpace: 'pre-wrap' }}>
-                          {show.notes}
-                        </div>
-                      )}
-                      {show.catering && (
-                        <div style={{ marginTop: 10, padding: '10px 12px', background: '#F0FFF4', borderLeft: '3px solid #3D6B50', borderRadius: 4, fontSize: 13 }}>
-                          <div style={{ fontFamily: 'monospace', fontSize: 9, letterSpacing: '0.15em', color: '#3D6B50', marginBottom: 4 }}>CATERING</div>
-                          {show.catering}
-                        </div>
-                      )}
-                      {show.backline && (
-                        <div style={{ marginTop: 10, padding: '10px 12px', background: '#F5F0FF', borderLeft: '3px solid #5B4B8A', borderRadius: 4, fontSize: 13 }}>
-                          <div style={{ fontFamily: 'monospace', fontSize: 9, letterSpacing: '0.15em', color: '#5B4B8A', marginBottom: 4 }}>BACKLINE</div>
-                          {show.backline}
-                        </div>
+                      {separateShows ? (
+                        <>
+                          {detail.travel.length > 0 && (
+                            <SheetDetails title="Travel" hint="Driving, flights, accommodation and hire cars">
+                              {detail.travel.map(group => (
+                                <div key={group.key} style={{ marginBottom: 14 }}>
+                                  <h4 style={{ fontSize: 14, margin: '0 0 5px', color: text }}>{group.label}</h4>
+                                  <div style={{ fontSize: 13, lineHeight: 1.7, whiteSpace: 'pre-wrap' }}>{group.text}</div>
+                                </div>
+                              ))}
+                            </SheetDetails>
+                          )}
+                          {(backline.notes || backline.riderUrl) && (
+                            <SheetDetails title="Backline" hint="Gear, inputs and tech rider">
+                              {backline.notes && <div style={{ fontSize: 13, lineHeight: 1.7, whiteSpace: 'pre-wrap' }}>{backline.notes}</div>}
+                              {backline.riderUrl && <a className="shared-action" style={{ marginTop: 10 }} href={backline.riderUrl} target="_blank" rel="noreferrer">Open tech rider PDF ↗</a>}
+                            </SheetDetails>
+                          )}
+                          {detail.notes && (
+                            <SheetDetails title="Show notes" hint={detail.travel.length > 0 ? "Rehearsal, access and contacts" : undefined}>
+                              <div style={{ fontSize: 13, lineHeight: 1.7, whiteSpace: 'pre-wrap' }}>{detail.notes}</div>
+                            </SheetDetails>
+                          )}
+                          {show.catering && <SheetDetails title="Catering"><div style={{ whiteSpace: 'pre-wrap' }}>{show.catering}</div></SheetDetails>}
+                        </>
+                      ) : (
+                        <>
+                          {show.notes && (
+                            <div style={{ marginTop: 10, padding: '10px 12px', background: '#fff', borderLeft: `3px solid ${accent}`, borderRadius: 4, fontSize: 13, lineHeight: 1.7, whiteSpace: 'pre-wrap' }}>
+                              {show.notes}
+                            </div>
+                          )}
+                          {show.catering && (
+                            <div style={{ marginTop: 10, padding: '10px 12px', background: '#F0FFF4', borderLeft: '3px solid #3D6B50', borderRadius: 4, fontSize: 13 }}>
+                              <div style={{ fontFamily: 'monospace', fontSize: 9, letterSpacing: '0.15em', color: '#3D6B50', marginBottom: 4 }}>CATERING</div>
+                              {show.catering}
+                            </div>
+                          )}
+                          {show.backline && (
+                            <div style={{ marginTop: 10, padding: '10px 12px', background: '#F5F0FF', borderLeft: '3px solid #5B4B8A', borderRadius: 4, fontSize: 13 }}>
+                              <div style={{ fontFamily: 'monospace', fontSize: 9, letterSpacing: '0.15em', color: '#5B4B8A', marginBottom: 4 }}>BACKLINE</div>
+                              {show.backline}
+                            </div>
+                          )}
+                        </>
                       )}
                       {showSupports.length > 0 && (
                         <div style={{ marginTop: 10, padding: '10px 12px', background: '#fff', borderLeft: `3px solid ${accent}`, borderRadius: 4 }}>
