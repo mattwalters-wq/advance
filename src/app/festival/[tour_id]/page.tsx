@@ -34,6 +34,26 @@ function fmtDateShort(d: string) {
   })
 }
 
+function clockMinutes(time: unknown): number | null {
+  if (typeof time !== 'string') return null
+  const parts = time.match(/^([01]\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?$/)
+  return parts ? Number(parts[1]) * 60 + Number(parts[2]) : null
+}
+
+function performanceWindow(firstNote: string, setTime: unknown) {
+  const start = clockMinutes(setTime)
+  const range = firstNote.match(/\|\s*(\d{1,2}):([0-5]\d)\s*(am|pm)?\s*[–—-]\s*(\d{1,2}):([0-5]\d)\s*(am|pm)\s*$/i)
+  if (start === null || !range) return null
+  const startHour = Number(range[1])
+  const endHour = Number(range[4])
+  if (startHour < 1 || startHour > 12 || endHour < 1 || endHour > 12) return null
+  const startAmPm = start >= 720 ? 'pm' : 'am'
+  if ((startHour % 12) * 60 + Number(range[2]) !== start % 720 ||
+      (range[3] && range[3].toLowerCase() !== startAmPm)) return null
+  const end = (endHour % 12) * 60 + Number(range[5]) + (range[6].toLowerCase() === 'pm' ? 720 : 0)
+  return end > start ? { end: `${endHour}:${range[5]}${range[6].toLowerCase()}`, minutes: end - start } : null
+}
+
 const travelHeading = /^(DRIVING|FLIGHTS|STAYS|CARS)(?:\s*\|.*)?$/
 const travelTitles: Record<string, string> = {
   DRIVING: 'Driving', FLIGHTS: 'Flights', STAYS: 'Accommodation', CARS: 'Hire cars',
@@ -240,6 +260,10 @@ export default function FestivalSheetPage() {
                   {dayShows.map((show: any, i: number) => {
                     const firstNote = typeof show.notes === 'string' ? show.notes.split('\n', 1)[0] : ''
                     const showLabel = firstNote.match(/^([^|\n]{1,60})\s+\|\s+/)?.[1].trim()
+                    const window = performanceWindow(firstNote, show.set_time)
+                    const arrival = clockMinutes(show.arrival_time)
+                    const start = clockMinutes(show.set_time)
+                    const lead = arrival !== null && start !== null && start > arrival ? start - arrival : null
                     const detail = splitShowNotes(show.notes)
                     const backline = splitBackline(show.backline)
                     const workingLineCheck = detail.notes.match(/(?:^|\n)Plan for a (\d{1,2}:\d{2}(?:am|pm)) line check/i)?.[1]
@@ -259,10 +283,10 @@ export default function FestivalSheetPage() {
                       </div>
                       {separateShows ? (
                         <div className="shared-times">
-                          {show.set_time && <div className="shared-time highlight"><span>Performance</span><strong>{fmt(show.set_time)}</strong></div>}
-                          {show.arrival_time && <div className="shared-time"><span>Artist arrival</span><strong>{fmt(show.arrival_time)}</strong></div>}
+                          {show.set_time && <div className="shared-time highlight"><span>Performance</span><strong>{fmt(show.set_time)}</strong>{window && <small>{window.end} finish · {window.minutes} min</small>}</div>}
+                          {show.arrival_time && <div className="shared-time"><span>Artist arrival</span><strong>{fmt(show.arrival_time)}</strong>{lead && <small>{lead} min before the set</small>}</div>}
                           {show.soundcheck_time && <div className="shared-time"><span>Soundcheck</span><strong>{fmt(show.soundcheck_time)}</strong></div>}
-                          {!show.soundcheck_time && workingLineCheck && <div className="shared-time"><span>Line check · working time</span><strong>{workingLineCheck}</strong></div>}
+                          {!show.soundcheck_time && workingLineCheck && <div className="shared-time"><span>Line check · working time</span><strong>{workingLineCheck}</strong><small>Duration to be confirmed</small></div>}
                           {show.doors_time && <div className="shared-time"><span>Doors</span><strong>{fmt(show.doors_time)}</strong></div>}
                         </div>
                       ) : show.set_time && (
@@ -289,7 +313,7 @@ export default function FestivalSheetPage() {
                             </SheetDetails>
                           )}
                           {detail.notes && (
-                            <SheetDetails title="Show notes" hint={detail.travel.length > 0 ? "Rehearsal, access and contacts" : undefined}>
+                            <SheetDetails title="Show notes" hint={detail.notes.includes("REHEARSAL TENT") ? "One-hour rehearsal booking, access and contacts" : detail.travel.length > 0 ? "Rehearsal, access and contacts" : undefined}>
                               <div style={{ fontSize: 13, lineHeight: 1.7, whiteSpace: 'pre-wrap' }}>{detail.notes}</div>
                             </SheetDetails>
                           )}
