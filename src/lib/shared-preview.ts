@@ -27,6 +27,8 @@ export function makeSharedPreview(kind: 'festival' | 'daysheet', data: any): Sha
   const first = dateLabel(values[0])
   const last = dateLabel(values[values.length - 1])
   const dates = first && last !== first ? first + ' – ' + last : first
+  // A private/address-like label should not disclose the artist or date either.
+  if (event === label || artist === 'Advance' || (kind === 'daysheet' && shows[0].type && shows[0].type !== 'show')) return fallback
   const title = artist + ' | ' + event
   return { artist, event, dates, title, description: [dates, label + ' · Advance'].filter(Boolean).join(' · ') }
 }

@@ -21,7 +21,8 @@ export async function readSharedPreview(kind: Kind, id: string, venue: string | 
 }
 export async function sharedMetadata(kind: Kind, id: string, venue: string | null = null): Promise<Metadata> {
   const preview = await readSharedPreview(kind, id, venue)
-  const image = '/api/shared-preview/' + kind + '/' + encodeURIComponent(id) + (venue ? '?venue=' + encodeURIComponent(venue) : '')
+  const neutral = preview.title === makeSharedPreview(kind, null).title
+  const image = '/api/shared-preview/' + kind + '/' + (neutral ? 'invalid' : encodeURIComponent(id)) + (!neutral && venue ? '?venue=' + encodeURIComponent(venue) : '')
   return {
     title: preview.title,
     description: preview.description,
